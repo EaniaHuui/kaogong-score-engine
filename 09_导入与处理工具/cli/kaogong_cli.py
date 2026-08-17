@@ -109,9 +109,19 @@ def parse_questions(path):
     text = path.read_text(encoding="utf-8", errors="ignore")
     blocks = re.split(r"(?m)^##\s+", text)
     result = []
+    # 资料分析"一拖五"：**材料:** 块作为共享材料，后续 ## 子题通过
+    # 标题里的 (共用材料) 或紧邻关系引用；解析时把最近材料文本挂到子题上。
+    last_material = None
     for index, block in enumerate(blocks[1:], 1):
         lines = block.splitlines()
         title = lines[0].strip() if lines else ""
+        material_match = re.search(r"\*\*材料:\*\*\s*\n(.*?)(?=\n\n\*\*|\Z)", block, re.S)
+        if material_match and "**题目:**" not in block:
+            # 纯材料块：记录后供后续子题引用，直到下一个材料块或文件结束。
+            last_material = material_match.group(1).strip()
+            continue
+        # 块内自带材料的（材料+题目同块）优先；否则继承最近的纯材料块。
+        material = material_match.group(1).strip() if material_match else (last_material or "")
         question_match = re.search(r"\*\*题目:\*\*\s*\n(.*?)(?=\n\n\*\*选项:|\Z)", block, re.S)
         options = []
         for line in lines:
@@ -132,7 +142,7 @@ def parse_questions(path):
         answers = [o["id"] for o in options if o["correct"]]
         user_answers = [o["id"] for o in options if o["user_selected"]]
         fingerprint_source = json.dumps(
-            {"question": question_match.group(1).strip() if question_match else "", "options": [(o["id"], o["text"]) for o in options], "answers": answers},
+            {"question": question_match.group(1).strip() if question_match else "", "options": [(o["id"], o["text"]) for o in options], "answers": answers, "material": material[:200]},
             ensure_ascii=False,
             sort_keys=True,
         )
@@ -148,7 +158,8 @@ def parse_questions(path):
             "answers": answers,
             "user_answers": user_answers,
             "is_imported_mistake": ("错题" in path.name) or bool(user_answers and set(user_answers) != set(answers)),
-            "legal_version": "待确认",
+            "material": material,
+            "material_year": "待确认",
             "review_status": "待审核",
             "tags": [],
             "review_count": 0,
@@ -162,10 +173,12 @@ def parse_questions(path):
 
 
 def enrich_question(question):
-    text = " ".join([question.get("title", ""), question.get("question", ""), " ".join(o.get("text", "") for o in question.get("options", []))])
+    text = " ".join([question.get("title", ""), question.get("question", ""), question.get("material", "") or "", " ".join(o.get("text", "") for o in question.get("options", []))])
     if not question.get("question_type") or question["question_type"] == "未标注":
-        question_type = re.search(r"(单选题|多选题|不定项选择题|判断题)", question.get("title", ""))
+        question_type = re.search(r"(单选题|多选题|图形推理|资料分析)", question.get("title", "") + " " + question.get("subject", ""))
         question["question_type"] = question_type.group(1) if question_type else "未标注"
+        if question.get("material") and question["question_type"] == "未标注":
+            question["question_type"] = "资料分析"
     # A1：人工或 Agent 校正过的 knowledge_points 不被关键词匹配覆盖；
     # 只在缺失或仍为默认占位时才用关键词规则填充。
     existing_points = question.get("knowledge_points") or []
@@ -241,7 +254,39 @@ def question_files():
     return sorted(QUESTION_DIR.glob("*.json"))
 
 
+def consolidate_wrong_dir():
+    """A5：把 04_题目训练库/错题/ 下未固化的 Markdown 一次性固化为结构化 json。
+
+    以源文件 checksum 判断是否已固化；固化后错题 md 不再被每次实时解析，
+    复测状态直接存在结构化 json 里，单一数据源。
+    """
+    consolidated = 0
+    for path in sorted(WRONG_DIR.glob("*.md")):
+        source_stem = path.stem
+        output = QUESTION_DIR / "错题_{}.json".format(source_stem)
+        existing = load_json(output, [])
+        checksum = file_checksum(path)
+        if existing and all(question.get("source_checksum") == checksum for question in existing):
+            continue
+        questions = parse_questions(path)
+        # 保留已固化的复测状态（review_count/next_review 等）
+        if existing:
+            persisted = {q.get("id"): q for q in existing}
+            for question in questions:
+                prior = persisted.get(question["id"])
+                if prior:
+                    for key in ("review_count", "last_review", "next_review", "status", "knowledge_points"):
+                        if prior.get(key) is not None:
+                            question[key] = prior[key]
+        if questions:
+            write_json(output, questions)
+            consolidated += 1
+    return consolidated
+
+
 def all_questions():
+    # A5：错题 md 首次（或源文件变更后）固化进结构化 json，之后单一数据源。
+    consolidate_wrong_dir()
     result = []
     for path in question_files():
         value = load_json(path, [])
@@ -249,13 +294,9 @@ def all_questions():
             for question in value:
                 enrich_question(question)
             result.extend(value)
-    for path in WRONG_DIR.glob("*.md"):
-        result.extend(parse_questions(path))
     unique = {}
     for question in result:
         key = question.get("fingerprint") or question["id"]
-        # first-wins：结构化 json（含持久化的错题复测状态）先读入，
-        # 不能被错题 md 的实时解析结果覆盖，否则复测排期丢失。
         if key not in unique:
             unique[key] = question
     return list(unique.values())
@@ -438,6 +479,17 @@ def cmd_error_attack(args):
         cmd_error_analysis(args)
         analysis = load_json(RECORD_DIR / "错误分析.json", {}).get("groups", [])
     tasks = [{"type": "error_attack", "reason": row["reason"], "knowledge_point": row["knowledge_point"], "question_types": row.get("question_types", {}), "question_ids": row["question_ids"], "count": row["count"], "actions": ["先口述规则和成立条件", "再重做原题", "隔日完成同构变体", "三次独立答对后降级"]} for row in analysis]
+    # B1：模考模块数据联动——最弱模块生成专项任务，排在实际错题之后。
+    mocks = load_json(MOCK_DIR / "模拟记录.json", [])
+    for weak in weakest_modules(mocks):
+        tasks.append({
+            "type": "module_attack",
+            "module": weak["module"],
+            "reason": "模考正确率最低模块（{}/{}, {}）".format(weak["correct"], weak["total"], weak["accuracy"]),
+            "question_ids": [],
+            "count": weak["total"] - weak["correct"],
+            "actions": ["重做该模块近期错题", "口述该模块高频考点方法", "限时一组（10 题）验证正确率"],
+        })
     output = TASK_DIR / "补洞任务" / (date.today().isoformat() + "-错误专项.json")
     write_json(output, {"generated_at": now(), "tasks": tasks})
     print(json.dumps({"task_count": len(tasks), "output": str(output.relative_to(ROOT))}, ensure_ascii=False, indent=2))
@@ -500,7 +552,12 @@ def record_review(question_id, result, seconds=0, confidence="medium", reason=""
     write_json(RECORD_DIR / "作答记录.json", records)
     question["review_count"] = question.get("review_count", 0) + 1
     question["last_review"] = date.today().isoformat()
-    if result == "correct" and confidence == "high" and independent and not prior_issue:
+    if result == "skip":
+        # 战略性放弃：会做但按配速主动跳过。不是错误，不进错因分析，
+        # 但保持短期复测（次日），并在状态里保留放弃标记供策略复盘。
+        question["next_review"] = (date.today() + timedelta(days=1)).isoformat()
+        question["status"] = "strategic_skip"
+    elif result == "correct" and confidence == "high" and independent and not prior_issue:
         question["next_review"] = None
         question["status"] = "correct_once"
     else:
@@ -518,14 +575,9 @@ def record_review(question_id, result, seconds=0, confidence="medium", reason=""
         if changed:
             write_json(json_file, items)
             updated = True
-    if not updated and "错题" in question.get("source_file", ""):
-        # 来自错题 Markdown 的题目不在任何结构化 json 里；把复测状态持久化，
-        # 否则每次重新解析 md 会丢失 next_review（错题会永远出现在今日任务）。
-        source_stem = Path(question["source_file"]).stem
-        output = QUESTION_DIR / "错题状态_{}.json".format(source_stem)
-        items = [item for item in load_json(output, []) if item.get("id") != question["id"]]
-        items.append(question)
-        write_json(output, items)
+    if not updated:
+        # A5 固化后所有题目都应在结构化 json 里；到这说明数据被手工移动过。
+        return {"ok": False, "error": "题目不在任何结构化文件中: {}（请重新导入源文件）".format(question_id)}
     return {"ok": True, "question_id": question_id, "next_review": question["next_review"], "status": question["status"]}
 
 
@@ -537,6 +589,39 @@ def cmd_review(args):
     if not outcome["ok"]:
         raise SystemExit(outcome["error"])
     print("已记录 {}，下次复测：{}".format(args.question_id, outcome["next_review"]))
+
+
+MODULE_OVERTIME_RATIO = 1.5  # 超过目标配速 1.5 倍视为超时题
+
+
+def module_pacing(records):
+    """B2：按模块统计平均耗时、超时题占比和战略放弃数。
+
+    目标秒数来自用户档案 module_targets（由问诊或模考数据设定）；
+    未设置时该模块只报告实际值。样本 < 5 不给出比例，避免误导。
+    """
+    targets = load_json(PROFILE, {}).get("module_targets", {})
+    by_module = defaultdict(list)
+    for row in records:
+        module = row.get("subject") or row.get("module")
+        seconds = row.get("seconds")
+        if module and isinstance(seconds, (int, float)) and seconds > 0:
+            by_module[module].append(row)
+    result = {}
+    for module, rows in sorted(by_module.items()):
+        seconds = [row["seconds"] for row in rows]
+        entry = {
+            "attempts": len(rows),
+            "average_seconds": round(sum(seconds) / len(seconds), 2),
+            "skip_count": sum(row.get("result") == "skip" for row in rows),
+        }
+        target = targets.get(module)
+        if isinstance(target, (int, float)) and target > 0 and len(rows) >= 5:
+            overtime = sum(s > target * MODULE_OVERTIME_RATIO for s in seconds)
+            entry["target_seconds"] = target
+            entry["overtime_ratio"] = round(overtime / len(rows), 4)
+        result[module] = entry
+    return result
 
 
 def cmd_metrics(args):
@@ -571,7 +656,9 @@ def cmd_metrics(args):
         "average_seconds": round(sum(row["seconds"] for row in timed) / len(timed), 2) if timed else None,
         "correct_but_low_confidence_ratio": rate(len(guessed), len(correct)),
         "simulation_score_change": simulation_change,
-        "notes": ["复测正确率只统计某题首次错误之后的作答。", "任何指标样本不足时都不能视为提分证据。"],
+        # B2：按模块分组的配速统计；全局平均耗时对不同模块不可比，无参考价值。
+        "module_pacing": module_pacing(records),
+        "notes": ["复测正确率只统计某题首次错误之后的作答。", "任何指标样本不足时都不能视为提分证据。", "module_pacing 的目标秒数来自档案 module_targets；未设置的模块只报告实际耗时。"],
     }
     output = RECORD_DIR / "提分指标.json"
     write_json(output, report)
@@ -581,6 +668,12 @@ def cmd_metrics(args):
 def cmd_mock_record(args):
     path = MOCK_DIR / "模拟记录.json"
     records = load_json(path, [])
+    module_stats = {}
+    if args.module_stats:
+        try:
+            module_stats = json.loads(args.module_stats)
+        except ValueError:
+            raise SystemExit("--module-stats 不是合法 JSON")
     record = {
         "date": args.date or date.today().isoformat(),
         "score": args.score,
@@ -588,10 +681,33 @@ def cmd_mock_record(args):
         "seconds": args.seconds,
         "source": args.source,
         "notes": args.notes,
+        "module_stats": module_stats,
     }
     records.append(record)
     write_json(path, records)
     print(json.dumps(record, ensure_ascii=False, indent=2))
+
+
+def weakest_modules(records, top=2):
+    """从最近一次带模块数据的模考中找出正确率最低的模块。
+
+    返回 [{"module", "accuracy", "total", "correct"}]，按正确率升序；
+    无模块数据时返回空列表。
+    """
+    for record in reversed(records):
+        stats = record.get("module_stats") or {}
+        if not stats:
+            continue
+        ranked = []
+        for module, row in stats.items():
+            total = row.get("total")
+            correct = row.get("correct")
+            if not isinstance(total, (int, float)) or total <= 0 or not isinstance(correct, (int, float)):
+                continue
+            ranked.append({"module": module, "accuracy": round(correct / total, 4), "total": int(total), "correct": int(correct)})
+        ranked.sort(key=lambda item: item["accuracy"])
+        return ranked[:top]
+    return []
 
 
 def cmd_cloud(args):
@@ -602,37 +718,6 @@ def cmd_cloud(args):
     else:
         command.extend([args.remote_path, args.local_path])
     raise SystemExit(subprocess.run(command, cwd=str(ROOT), check=False).returncode)
-
-
-def run_zhuma(action, chrome_path=None):
-    """运行竹马导入脚本；返回 {"returncode", "stdout", "stderr", "exported"}。供 CLI 与 Web 共用。"""
-    script = Path(__file__).with_name("竹马全自动导出神器.py")
-    command = [sys.executable, str(script), action]
-    if chrome_path:
-        command.extend(["--chrome-path", chrome_path])
-    completed = subprocess.run(command, cwd=str(ROOT), check=False, capture_output=True, text=True)
-    return {
-        "returncode": completed.returncode,
-        "stdout": completed.stdout or "",
-        "stderr": completed.stderr or "",
-        "exported": "错题导出完成" in (completed.stdout or ""),
-    }
-
-
-def cmd_zhuma(args):
-    action = getattr(args, "action", None) or "auto"
-    outcome = run_zhuma(action, args.chrome_path)
-    if outcome["stdout"]:
-        print(outcome["stdout"], end="")
-    if outcome["stderr"]:
-        print(outcome["stderr"], end="", file=sys.stderr)
-    if outcome["returncode"]:
-        raise SystemExit(outcome["returncode"])
-    # 仅当脚本实际完成错题导出（出现成功标记）时才继续错误分析与今日任务；
-    # open / 等待登录等分支没有该标记，不会误触发。
-    if action in ("login", "auto") and outcome["exported"]:
-        cmd_error_analysis(args)
-        cmd_today(args)
 
 
 def cmd_ui(args):
@@ -653,7 +738,7 @@ def cmd_ui(args):
 
 
 def build_parser():
-    parser = argparse.ArgumentParser(prog="fakao", description="法考提分 CLI")
+    parser = argparse.ArgumentParser(prog="kaogong", description="考公提分 CLI")
     sub = parser.add_subparsers(dest="command", required=True)
     init = sub.add_parser("init", help="建立或更新用户档案")
     init.add_argument("--exam-date")
@@ -663,11 +748,6 @@ def build_parser():
     imp = sub.add_parser("import", help="导入用户资料并尝试解析 Markdown 题目")
     imp.add_argument("path")
     imp.set_defaults(func=cmd_import)
-    zhuma = sub.add_parser("zhuma", help="导入竹马错题（auto/open/login/close）")
-    zhuma.add_argument("action", nargs="?", default="auto", choices=["auto", "open", "login", "close"],
-                       help="auto=有会话直接导出否则打开浏览器 open=打开浏览器 login=登录后导出 close=关闭浏览器")
-    zhuma.add_argument("--chrome-path", help="Chrome、Chromium 或 Edge 的可执行文件路径")
-    zhuma.set_defaults(func=cmd_zhuma)
     ui = sub.add_parser("ui", help="启动本地 Web 工作台")
     ui.add_argument("--host", default="127.0.0.1")
     ui.add_argument("--port", type=int, default=7800)
@@ -690,10 +770,12 @@ def build_parser():
     mock.add_argument("--date")
     mock.add_argument("--source", default="")
     mock.add_argument("--notes", default="")
+    mock.add_argument("--module-stats", default="",
+                      help='各模块题数与正确数 JSON，如 \'{"言语理解": {"total": 40, "correct": 32}}\'')
     mock.set_defaults(func=cmd_mock_record)
     review = sub.add_parser("review", help="记录一次题目复测")
     review.add_argument("question_id")
-    review.add_argument("--result", choices=["correct", "wrong"], required=True)
+    review.add_argument("--result", choices=["correct", "wrong", "skip"], required=True)
     review.add_argument("--seconds", type=int, default=0)
     review.add_argument("--confidence", choices=["low", "medium", "high", "guess"], default="medium")
     review.add_argument("--reason", default="")
