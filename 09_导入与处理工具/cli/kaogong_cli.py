@@ -407,19 +407,56 @@ def cmd_build_bank(args):
     print(json.dumps({"question_count": len(selected), "output": str(output.relative_to(ROOT))}, ensure_ascii=False, indent=2))
 
 
+def study_phase(exam_date, today=None):
+    """B3：按剩余天数返回备考阶段。
+
+    >90 天 基础；30-90 天 强化；<30 天 冲刺；无日期或已过期返回 None。
+    """
+    if not exam_date:
+        return None
+    today = today or date.today()
+    try:
+        target = date.fromisoformat(str(exam_date))
+    except ValueError:
+        return None
+    days = (target - today).days
+    if days < 0:
+        return None
+    if days > 90:
+        return "基础"
+    if days >= 30:
+        return "强化"
+    return "冲刺"
+
+
 def cmd_plan(args):
     profile = load_json(PROFILE, {})
     minutes = int(profile.get("daily_minutes", 120))
+    phase = study_phase(profile.get("exam_date"))
     errors = load_json(RECORD_DIR / "错误分析.json", {}).get("groups", [])
     bank = load_json(BANK_DIR / (date.today().isoformat() + ".json"), [])
+    mocks = load_json(MOCK_DIR / "模拟记录.json", [])
     tasks = []
-    for row in errors[: max(1, args.limit // 2)]:
-        tasks.append({"type": "error_attack", "reason": row["reason"], "knowledge_point": row["knowledge_point"], "question_ids": row["question_ids"], "estimated_minutes": 15, "acceptance": "主动回忆 + 原题重做 + 隔日复测"})
-    if bank:
-        tasks.append({"type": "personalized_bank", "question_ids": [q["id"] for q in bank[:args.limit]], "estimated_minutes": min(30, minutes // 3), "acceptance": "完成后记录正确率、耗时和信心"})
+    if phase == "基础":
+        # 基础期：方法学习和新题优先，错误专项限量。
+        tasks.append({"type": "foundation", "reason": "基础期：优先建方法和考点卡", "estimated_minutes": max(30, minutes // 2), "acceptance": "每学完一个考点建卡并做 5 道对应新题"})
+        for row in errors[:1]:
+            tasks.append({"type": "error_attack", "reason": row["reason"], "knowledge_point": row["knowledge_point"], "question_ids": row["question_ids"], "estimated_minutes": 15, "acceptance": "主动回忆 + 原题重做"})
+    elif phase == "冲刺":
+        # 冲刺期：模考和到期复测优先，新学习让位。
+        tasks.append({"type": "mock", "reason": "冲刺期：按考试时间整卷模考", "estimated_minutes": max(90, minutes), "acceptance": "记录总分和分模块成绩，当天复盘超时模块"})
+        due_count = len([q for q in all_questions() if q.get("next_review") and q["next_review"] <= date.today().isoformat()])
+        if due_count:
+            tasks.append({"type": "review_due", "reason": "冲刺期：到期错题清零（{} 道到期）".format(due_count), "estimated_minutes": min(40, due_count * 3), "acceptance": "到期题全部过一遍，错误的当天再排"})
+    else:
+        # 强化期（或未设置日期）：错误专项优先，再做针对性题库。
+        for row in errors[: max(1, args.limit // 2)]:
+            tasks.append({"type": "error_attack", "reason": row["reason"], "knowledge_point": row["knowledge_point"], "question_ids": row["question_ids"], "estimated_minutes": 15, "acceptance": "主动回忆 + 原题重做 + 隔日复测"})
+        if bank:
+            tasks.append({"type": "personalized_bank", "question_ids": [q["id"] for q in bank[:args.limit]], "estimated_minutes": min(30, minutes // 3), "acceptance": "完成后记录正确率、耗时和信心"})
     output = TASK_DIR / "本周计划" / (date.today().isoformat() + ".json")
-    write_json(output, {"generated_at": now(), "daily_minutes": minutes, "strategy": "错误专项优先，再做针对性题库，依据新记录重新生成", "tasks": tasks})
-    print(json.dumps({"task_count": len(tasks), "output": str(output.relative_to(ROOT))}, ensure_ascii=False, indent=2))
+    write_json(output, {"generated_at": now(), "phase": phase or "未设置考试日期，按强化期处理", "daily_minutes": minutes, "strategy": "阶段：基础建方法 / 强化攻错误 / 冲刺保状态，依据新记录重新生成", "tasks": tasks})
+    print(json.dumps({"task_count": len(tasks), "phase": phase, "output": str(output.relative_to(ROOT))}, ensure_ascii=False, indent=2))
 
 
 def question_year(question):
