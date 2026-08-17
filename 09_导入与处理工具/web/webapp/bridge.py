@@ -1,16 +1,17 @@
-"""对 fakao_cli 的全部封装。Web 层唯一 import fakao_cli 的地方。"""
+"""对 kaogong_cli 的全部封装。Web 层唯一 import kaogong_cli 的地方。"""
 
+import json
 import sys
 import threading
 import time
 from argparse import Namespace
 from pathlib import Path
 
-# bridge.py 位于 <根>/09_导入与处理工具/web/fakao_web/,parents[2] 即 09_导入与处理工具
+# bridge.py 位于 <根>/09_导入与处理工具/web/webapp/,parents[2] 即 09_导入与处理工具
 CLI_DIR = Path(__file__).resolve().parents[2] / "cli"
 sys.path.insert(0, str(CLI_DIR))
 
-import fakao_cli  # noqa: E402
+import kaogong_cli  # noqa: E402
 
 # 写操作互斥：CLI 的“读-改-写”非事务，Flask 多线程下必须串行化
 LOCK = threading.RLock()
@@ -24,7 +25,7 @@ def invalidate_cache():
 
 
 def _cache_key():
-    files = list(fakao_cli.question_files()) + list(fakao_cli.WRONG_DIR.glob("*.md"))
+    files = list(kaogong_cli.question_files()) + list(kaogong_cli.WRONG_DIR.glob("*.md"))
     latest = max((f.stat().st_mtime for f in files), default=0.0)
     return (len(files), latest)
 
@@ -35,7 +36,7 @@ def cached_questions(max_age=5.0):
     now = time.time()
     if _cache["key"] == key and _cache["questions"] is not None and now - _cache["ts"] < max_age:
         return _cache["questions"]
-    questions = fakao_cli.all_questions()
+    questions = kaogong_cli.all_questions()
     _cache.update({"key": key, "questions": questions, "ts": now})
     return questions
 
@@ -63,7 +64,7 @@ def public_question(question):
 
 def record_review(**kwargs):
     with LOCK:
-        outcome = fakao_cli.record_review(**kwargs)
+        outcome = kaogong_cli.record_review(**kwargs)
     if outcome.get("ok"):
         invalidate_cache()
     return outcome
@@ -73,21 +74,21 @@ def run_generator(name, **kwargs):
     """直调 CLI 生成器（cmd_today/cmd_metrics 等），随后读输出文件由调用方处理。"""
     defaults = {"analyze": {"years": 10}, "build_bank": {"limit": 30}, "plan": {"limit": 6}, "today": {"limit": 8}}
     with LOCK:
-        getattr(fakao_cli, "cmd_{}".format(name))(Namespace(**dict(defaults.get(name, {}), **kwargs)))
+        getattr(kaogong_cli, "cmd_{}".format(name))(Namespace(**dict(defaults.get(name, {}), **kwargs)))
 
 
 def load(path_key):
     """按语义名读取运行时 JSON。"""
     mapping = {
-        "profile": fakao_cli.PROFILE,
-        "records": fakao_cli.RECORD_DIR / "作答记录.json",
-        "metrics": fakao_cli.RECORD_DIR / "提分指标.json",
-        "error_analysis": fakao_cli.RECORD_DIR / "错误分析.json",
-        "diagnosis": fakao_cli.RECORD_DIR / "诊断结果.json",
-        "today_tasks": fakao_cli.TASK_DIR / "今日任务" / (fakao_cli.date.today().isoformat() + ".json"),
-        "mocks": fakao_cli.MOCK_DIR / "模拟记录.json",
+        "profile": kaogong_cli.PROFILE,
+        "records": kaogong_cli.RECORD_DIR / "作答记录.json",
+        "metrics": kaogong_cli.RECORD_DIR / "提分指标.json",
+        "error_analysis": kaogong_cli.RECORD_DIR / "错误分析.json",
+        "diagnosis": kaogong_cli.RECORD_DIR / "诊断结果.json",
+        "today_tasks": kaogong_cli.TASK_DIR / "今日任务" / (kaogong_cli.date.today().isoformat() + ".json"),
+        "mocks": kaogong_cli.MOCK_DIR / "模拟记录.json",
     }
-    return fakao_cli.load_json(mapping[path_key], None)
+    return kaogong_cli.load_json(mapping[path_key], None)
 
 
 def subjects():
@@ -98,19 +99,20 @@ def subjects():
 
 
 def today_due(limit=8):
-    today = fakao_cli.date.today().isoformat()
+    today = kaogong_cli.date.today().isoformat()
     due = [q for q in cached_questions() if q.get("next_review") and q["next_review"] <= today]
     return due[:limit]
 
 
 def save_profile(exam_date, target_score, daily_minutes):
     with LOCK:
-        fakao_cli.cmd_init(Namespace(exam_date=exam_date, target_score=target_score,
+        kaogong_cli.cmd_init(Namespace(exam_date=exam_date, target_score=target_score,
                                      daily_minutes=daily_minutes))
 
 
-def add_mock(score, total_questions, seconds, date_str="", source="", notes=""):
+def add_mock(score, total_questions, seconds, date_str="", source="", notes="", module_stats=None):
     with LOCK:
-        fakao_cli.cmd_mock_record(Namespace(score=score, total_questions=total_questions,
+        kaogong_cli.cmd_mock_record(Namespace(score=score, total_questions=total_questions,
                                             seconds=seconds, date=date_str or None,
-                                            source=source, notes=notes))
+                                            source=source, notes=notes,
+                                            module_stats=json.dumps(module_stats or {}, ensure_ascii=False)))

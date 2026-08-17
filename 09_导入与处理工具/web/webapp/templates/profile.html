@@ -73,7 +73,20 @@
             <input name="date" type="date" class="w-full h-9 px-3 rounded-input bg-white border border-gray-200 text-[14px] text-gray-900 focus:border-brand focus:ring-2 focus:ring-brand/15 hover:border-gray-300">
           </div>
         </div>
-        <input name="source" placeholder="来源(如 竹马模考一),选填" class="w-full h-9 px-3 rounded-input bg-white border border-gray-200 text-[14px] text-gray-900 placeholder:text-gray-400 focus:border-brand focus:ring-2 focus:ring-brand/15 hover:border-gray-300">
+        <input name="source" placeholder="来源(如 粉笔模考一),选填" class="w-full h-9 px-3 rounded-input bg-white border border-gray-200 text-[14px] text-gray-900 placeholder:text-gray-400 focus:border-brand focus:ring-2 focus:ring-brand/15 hover:border-gray-300">
+        <details class="rounded-input border border-gray-200 p-3">
+          <summary class="text-[13px] font-medium text-gray-700 cursor-pointer select-none">分模块成绩（选填，用于最弱模块诊断）</summary>
+          <div class="grid grid-cols-1 gap-2 mt-3" id="module-stats">
+            {% set modules = ['言语理解', '数量关系', '判断推理', '资料分析', '常识判断', '政治理论'] %}
+            {% for m in modules %}
+            <div class="grid grid-cols-3 gap-2 items-center">
+              <span class="text-[13px] text-gray-600">{{ m }}</span>
+              <input data-module="{{ m }}" data-field="total" type="number" min="0" placeholder="题数" class="h-8 px-2 rounded-input bg-white border border-gray-200 text-[13px] text-gray-900 placeholder:text-gray-400 focus:border-brand">
+              <input data-module="{{ m }}" data-field="correct" type="number" min="0" placeholder="对几题" class="h-8 px-2 rounded-input bg-white border border-gray-200 text-[13px] text-gray-900 placeholder:text-gray-400 focus:border-brand">
+            </div>
+            {% endfor %}
+          </div>
+        </details>
         <button type="submit" class="btn-spotlight w-full h-10 rounded-btn bg-gradient-to-r from-brand to-brand-dark text-white text-[13px] font-semibold hover:brightness-110"><span>记录这次模考</span></button>
         <p id="mock-msg" class="text-[13px] text-emerald-600 hidden">已记录。</p>
       </form>
@@ -117,6 +130,12 @@ document.getElementById('mock-form').addEventListener('submit', async e => {
   const body = Object.fromEntries(fd);
   body.seconds = minutes * 60;
   delete body.minutes;
+  const moduleStats = {};
+  document.querySelectorAll('#module-stats input[data-module]').forEach(inp => {
+    const m = inp.dataset.module, f = inp.dataset.field, v = parseInt(inp.value || '', 10);
+    if (!Number.isNaN(v)) { moduleStats[m] = moduleStats[m] || {}; moduleStats[m][f] = v; }
+  });
+  body.module_stats = Object.fromEntries(Object.entries(moduleStats).filter(([, v]) => v.total !== undefined && v.correct !== undefined));
   const res = await fetch('/api/mock', {method: 'POST', body: JSON.stringify(body), ...conf});
   const data = await res.json();
   if (data.ok) {

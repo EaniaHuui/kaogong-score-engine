@@ -47,5 +47,6 @@ def add_mock():
         date_str=str(data.get("date", "") or ""),
         source=str(data.get("source", "") or ""),
         notes=str(data.get("notes", "") or ""),
+        module_stats=data.get("module_stats") if isinstance(data.get("module_stats"), dict) else None,
     )
     return jsonify({"ok": True, "mocks": bridge.load("mocks")})

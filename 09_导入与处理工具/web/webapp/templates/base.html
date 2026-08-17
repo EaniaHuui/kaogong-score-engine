@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>{% block title %}法考工作台{% endblock %} · 法考提分</title>
+<title>{% block title %}考公工作台{% endblock %} · 考公提分</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <script>
   tailwind.config = {
@@ -34,7 +34,7 @@
       <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-brand to-brand-dark flex items-center justify-center">
         <svg class="w-4.5 h-4.5 text-white" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
       </div>
-      <span class="text-[15px] font-bold text-gray-900">法考提分工作台</span>
+      <span class="text-[15px] font-bold text-gray-900">考公提分工作台</span>
     </div>
     <div class="flex items-center gap-3">
       {% if days_left is defined and days_left is not none %}
@@ -58,7 +58,6 @@
         ('/reports', '分析报告', 'reports', '<path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/>'),
         ('/bank', '题库浏览', 'bank', '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>'),
         ('/profile', '档案与模考', 'profile', '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>'),
-        ('/zhuma', '竹马导入', 'zhuma', '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>'),
       ] %}
       <div class="space-y-1">
         <p class="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400">训练</p>

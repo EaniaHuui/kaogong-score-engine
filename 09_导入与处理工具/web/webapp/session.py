@@ -5,7 +5,7 @@ from datetime import date, datetime
 
 from . import bridge
 
-SESSION_FILE = bridge.fakao_cli.RECORD_DIR / "训练会话状态.json"
+SESSION_FILE = bridge.kaogong_cli.RECORD_DIR / "训练会话状态.json"
 
 # 会话读写也走 bridge.LOCK，与作答记录写入串行化
 LOCK = bridge.LOCK
@@ -20,12 +20,12 @@ def _today():
 
 
 def load_session():
-    return bridge.fakao_cli.load_json(SESSION_FILE, None)
+    return bridge.kaogong_cli.load_json(SESSION_FILE, None)
 
 
 def save_session(session):
     with LOCK:
-        bridge.fakao_cli.write_json(SESSION_FILE, session)
+        bridge.kaogong_cli.write_json(SESSION_FILE, session)
 
 
 def current_question_id(session):
