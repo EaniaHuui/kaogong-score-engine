@@ -1,4 +1,4 @@
-# fakao-mistake-diagnostician
+# kaogong-mistake-diagnostician
 
 ## 目标
 

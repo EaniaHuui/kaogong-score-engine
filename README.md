@@ -48,7 +48,7 @@ AI 只有四条硬边界：不改原文；所有规则和解析保留来源与�
 
 ### 1. 准备项目和 Agent
 
-克隆本仓库，进入项目目录。如果需要拉取竹马数据需要 Python 3.9+；本地 CLI 不依赖第三方 Python 包。可选的网页工作台需要 `pip3 install -r 09_导入与处理工具/web/requirements.txt`（仅 Flask），用 `./fakao ui` 启动。
+克隆本仓库，进入项目目录。如果需要拉取竹马数据需要 Python 3.9+；本地 CLI 不依赖第三方 Python 包。可选的网页工作台需要 `pip3 install -r 09_导入与处理工具/web/requirements.txt`（仅 Flask），用 `./kaogong ui` 启动。
 
 让你已配置、且能访问当前项目目录的 AI Agent 读取项目内的 Skill。不同 Agent 的安装和启动方式不同；不要把 API Key、cookie 或个人资料提交到仓库。
 
@@ -68,7 +68,7 @@ AI 只有四条硬边界：不改原文；所有规则和解析保留来源与�
 优先给它最近的错题。对 Agent 说：
 
 ```text
-/fakao-importer 帮我导入并检查我的错题或真题。
+/kaogong-importer 帮我导入并检查我的错题或真题。
 保留来源、法律版本和审核状态；不要改写原始资料。
 ```
 
@@ -79,7 +79,7 @@ AI 只有四条硬边界：不改原文；所有规则和解析保留来源与�
 资料导入后说：
 
 ```text
-/fakao-training-session 开始今天的逐题训练。
+/kaogong-training-session 开始今天的逐题训练。
 根据我的错题，识别反复错误的错因、考点和题型，生成错误专项训练和今天的任务。
 任务要包含原题重做、隔日复测和完成标准。
 ```
@@ -102,18 +102,18 @@ AI 只有四条硬边界：不改原文；所有规则和解析保留来源与�
 项目内 Skill 对应这个过程：
 
 - `fakao`：建立学习档案、时间容量和验收指标。
-- `fakao-interaction-protocol`：统一低输入提问、选项和作答格式。
-- `fakao-training-session`：逐题出题、追问、反馈、记录和掌握验收。
-- `fakao-importer`：导入并审核资料，不覆盖原文。
-- `fakao-mistake-diagnostician`：区分不会规则、规则混淆、漏条件、审题、速度和策略问题。
-- `fakao-error-attack-coach`：把同类错误转成专项训练和复测。
-- `fakao-personalized-bank`：从已确认题目中抽取当前薄弱点的有限题目。
-- `fakao-adaptive-planner`：根据新作答记录调整下一轮计划。
-- `fakao-update`：更新项目代码和规则，保护用户修改并处理版本冲突。
+- `kaogong-interaction-protocol`：统一低输入提问、选项和作答格式。
+- `kaogong-training-session`：逐题出题、追问、反馈、记录和掌握验收。
+- `kaogong-importer`：导入并审核资料，不覆盖原文。
+- `kaogong-mistake-diagnostician`：区分不会规则、规则混淆、漏条件、审题、速度和策略问题。
+- `kaogong-error-attack-coach`：把同类错误转成专项训练和复测。
+- `kaogong-personalized-bank`：从已确认题目中抽取当前薄弱点的有限题目。
+- `kaogong-adaptive-planner`：根据新作答记录调整下一轮计划。
+- `kaogong-update`：更新项目代码和规则，保护用户修改并处理版本冲突。
 
 完整列表见 [skills/README.md](skills/README.md)。AI 生成的法律结论和变体题默认待审核，不能直接当作正式资料。
 
-项目更新时使用 `/fakao-update`。它会先检查本地改动和远端版本；无冲突才合并，冲突则生成报告并等待确认，不会覆盖你的资料或规则。
+项目更新时使用 `/kaogong-update`。它会先检查本地改动和远端版本；无冲突才合并，冲突则生成报告并等待确认，不会覆盖你的资料或规则。
 
 完整的数据流和对话产物见 [匿名端到端示例](examples/end_to_end_example.md)。
 
@@ -144,7 +144,7 @@ AI：答案错误。请选择主要原因：A 不会规则  B 规则混淆  C �
 AI：补充成立条件和例外，标注来源；安排原题重做和隔日变体复测。
 ```
 
-训练指标见 [fakao-metrics](skills/fakao-metrics/SKILL.md)：只看高频错题复测正确率、陌生变体正确率、平均答题时间、猜对比例和模拟成绩变化。运行 `./fakao metrics` 可生成本地周报；样本不足时不会假装有结论。
+训练指标见 [kaogong-metrics](skills/kaogong-metrics/SKILL.md)：只看高频错题复测正确率、陌生变体正确率、平均答题时间、猜对比例和模拟成绩变化。运行 `./kaogong metrics` 可生成本地周报；样本不足时不会假装有结论。
 
 ## 资料来源
 
@@ -157,24 +157,24 @@ AI：补充成立条件和例外，标注来源；安排原题重做和隔日变
 Skill 负责问诊、判断和解释；CLI 负责稳定地读写本地资料、统计和训练记录。正常使用时，让 Agent 调用 CLI 即可。需要排查时可以手动执行：
 
 ```bash
-./fakao --help
-./fakao init --target-score 108 --daily-minutes 120
-./fakao import ./你的资料目录
-./fakao zhuma
-./fakao error-analysis
-./fakao error-attack
-./fakao today
-./fakao metrics
-./fakao mock-record --score 108 --total-questions 100 --seconds 10800
-./fakao ui
+./kaogong --help
+./kaogong init --target-score 108 --daily-minutes 120
+./kaogong import ./你的资料目录
+./kaogong zhuma
+./kaogong error-analysis
+./kaogong error-attack
+./kaogong today
+./kaogong metrics
+./kaogong mock-record --score 108 --total-questions 100 --seconds 10800
+./kaogong ui
 ```
 
-`./fakao ui` 打开本地网页工作台：逐题训练、分析报告、竹马导入、题库浏览、档案与模考都可以在网页完成，详见 [09_导入与处理工具/web/README.md](09_导入与处理工具/web/README.md)。
+`./kaogong ui` 打开本地网页工作台：逐题训练、分析报告、竹马导入、题库浏览、档案与模考都可以在网页完成，详见 [09_导入与处理工具/web/README.md](09_导入与处理工具/web/README.md)。
 
 记录一次复测：
 
 ```bash
-./fakao review <题目ID> --result wrong --seconds 90 --confidence low --reason "规则不会"
+./kaogong review <题目ID> --result wrong --seconds 90 --confidence low --reason "规则不会"
 ```
 
 ## 开源边界

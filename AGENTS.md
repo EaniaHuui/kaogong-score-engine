@@ -27,7 +27,7 @@
 提交前执行：
 
 ```bash
-./fakao --help
+./kaogong --help
 python3 -m compileall -q 09_导入与处理工具/cli
 rg -n "token|cookie|sk-|/Users/|Q-" .
 ```

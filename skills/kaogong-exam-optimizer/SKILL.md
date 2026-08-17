@@ -1,4 +1,4 @@
-# fakao-exam-optimizer
+# kaogong-exam-optimizer
 
 ## 目标
 
