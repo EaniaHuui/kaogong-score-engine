@@ -4,4 +4,4 @@
 
 个人套卷和成绩不提交到公开仓库。
 
-可用 `./fakao mock-record --score 108 --total-questions 100 --seconds 10800 --source "第一次全真模拟"` 记录一次模拟结果；`./fakao metrics` 会比较最近两次可比成绩。
+可用 `./kaogong mock-record --score 65 --total-questions 130 --seconds 7200 --source "第一次全真模拟"` 记录一次模拟结果；`./kaogong metrics` 会比较最近两次可比成绩。

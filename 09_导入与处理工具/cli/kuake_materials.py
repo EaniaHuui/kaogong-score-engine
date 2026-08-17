@@ -28,7 +28,7 @@ def run_kuake(arguments):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="通过 kuake 获取法考资料")
+    parser = argparse.ArgumentParser(description="通过 kuake 获取资料")
     sub = parser.add_subparsers(dest="command", required=True)
     listing = sub.add_parser("list", help="列出夸克云盘目录")
     listing.add_argument("remote_path", nargs="?", default="/")
